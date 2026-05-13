@@ -1,0 +1,57 @@
+name: Steam Workshop Downloader
+
+on:
+  workflow_dispatch:
+    inputs:
+      workshop_url:
+        description: 'Ссылка на предмет из Workshop'
+        required: true
+      app_id:
+        description: 'AppID игры (напр. 552100 для War Thunder)'
+        required: true
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install SteamCMD
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lib32gcc-s1
+          mkdir -p ~/steamcmd
+          cd ~/steamcmd
+          curl -sqL "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz" | tar zxvf -
+
+      - name: Download Workshop Item
+        run: |
+          # Вытаскиваем ID мода из ссылки
+          URL="${{ github.event.inputs.workshop_url }}"
+          ITEM_ID=$(echo $URL | grep -oP 'id=\K\d+')
+          APP_ID="${{ github.event.inputs.app_id }}"
+          
+          echo "Запуск загрузки: ID мода $ITEM_ID, ID игры $APP_ID"
+          
+          # Качаем через анонимный вход
+          ~/steamcmd/steamcmd.sh +login anonymous +workshop_download_item $APP_ID $ITEM_ID +quit
+          
+          # Создаем папку для результата и копируем туда файлы
+          mkdir -p ./output
+          SOURCE_DIR="$HOME/Steam/steamapps/workshop/content/$APP_ID/$ITEM_ID"
+          
+          if [ -d "$SOURCE_DIR" ]; then
+            cp -r $SOURCE_DIR/* ./output/
+          else
+            echo "Ошибка: SteamCMD не скачал файлы. Возможно, нужен логин."
+            exit 1
+          fi
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: workshop-item-zip
+          path: ./output/
+          retention-days: 1
